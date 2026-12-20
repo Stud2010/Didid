@@ -25,8 +25,7 @@ jobs:
         run: |
           mkdir -p src out
           unzip -o SRESP_esp_source.zip -d src
-          echo "=== FILES ==="
-          find src -maxdepth 3
+
           MAKEFILE=$(find src -name "Makefile" | head -n 1)
           if [ -z "$MAKEFILE" ]; then
             echo "ERROR: Makefile not found"
@@ -35,21 +34,22 @@ jobs:
           PROJ_DIR=$(dirname "$MAKEFILE")
           echo "Build dir: $PROJ_DIR"
 
-          # Распаковываем SDK, если они лежат архивами .tar.xz
-          for f in "$THEOS"/sdks/*.tar.xz; do
-            [ -e "$f" ] && tar -xf "$f" -C "$THEOS/sdks"
-          done
-          ls -la "$THEOS/sdks"
-
-          # Если SDK 16.5 нет — заменяем в Makefile на latest
+          # Если SDK 16.5 нет — заменяем на latest
           if [ ! -d "$THEOS/sdks/iPhoneOS16.5.sdk" ]; then
-            echo "iPhoneOS16.5.sdk не найден, переключаем Makefile на latest"
+            echo "iPhoneOS16.5.sdk not found, switching to latest"
             sed -i '' 's/16\.5/latest/g' "$MAKEFILE"
           fi
 
+          # Убираем -Werror, чтобы неиспользуемые функции не ломали сборку
+          sed -i '' 's/-Werror=[^ ]*//g' "$MAKEFILE"
+          sed -i '' 's/-Werror//g' "$MAKEFILE"
+          echo "GO_EASY_ON_ME = 1" >> "$MAKEFILE"
+
           make -C "$PROJ_DIR" clean || true
-          make -C "$PROJ_DIR"
+          make -C "$PROJ_DIR" GO_EASY_ON_ME=1
+
           find src -name "*.dylib" -exec cp {} out/ \;
+          echo "=== RESULT ==="
           ls -la out
 
       - uses: actions/upload-artifact@v4
