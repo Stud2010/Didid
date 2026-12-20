@@ -44,19 +44,31 @@ jobs:
               text += '\nGO_EASY_ON_ME = 1\n'
           open(mk, 'w', encoding='utf-8').write(text)
 
-          for p in glob.glob('src/**/il2cpp_api.h', recursive=True):
+          # Принудительно меняем тип возврата в заголовках
+          for p in glob.glob('src/**/*.h', recursive=True):
               t = open(p, 'r', encoding='utf-8', errors='ignore').read()
-              t = re.sub(r'const\s+Il2CppAssembly\s*\*\s*domain_get_assemblies',
-                         'const Il2CppAssembly** domain_get_assemblies', t)
-              open(p, 'w', encoding='utf-8').write(t)
+              t2 = re.sub(
+                  r'const\s+Il2CppAssembly\s*\*\s*(domain_get_assemblies)',
+                  r'const Il2CppAssembly** \1',
+                  t
+              )
+              if t2 != t:
+                  print(f'Patched header: {p}')
+                  open(p, 'w', encoding='utf-8').write(t2)
 
-          for p in glob.glob('src/**/il2cpp_api.mm', recursive=True):
+          # И в .mm файле
+          for p in glob.glob('src/**/*.mm', recursive=True):
               t = open(p, 'r', encoding='utf-8', errors='ignore').read()
-              t = re.sub(r'(?:auto|const\s+Il2CppAssembly\s*\*\*?)\s+asms\s*=\s*domain_get_assemblies',
-                         'const Il2CppAssembly** asms = domain_get_assemblies', t)
-              open(p, 'w', encoding='utf-8').write(t)
+              t2 = re.sub(
+                  r'const\s+Il2CppAssembly\s*\*\s*asms\s*=\s*domain_get_assemblies',
+                  'const Il2CppAssembly** asms = domain_get_assemblies',
+                  t
+              )
+              if t2 != t:
+                  print(f'Patched source: {p}')
+                  open(p, 'w', encoding='utf-8').write(t2)
 
-          print('Patches applied')
+          print('All patches applied')
           PY
 
           PROJ_DIR=$(dirname "$(find src -name Makefile | head -n 1)")
