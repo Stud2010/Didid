@@ -29,34 +29,35 @@ jobs:
           python3 - <<'PY'
           import os, re, glob
 
+          # 1. Настройка Makefile
           makefiles = glob.glob('src/**/Makefile', recursive=True)
           if not makefiles:
               raise SystemExit('ERROR: Makefile not found')
           mk = makefiles[0]
-          print('Build dir:', os.path.dirname(mk))
-
           text = open(mk, 'r', encoding='utf-8', errors='ignore').read()
-          theos = os.environ.get('THEOS', '')
-          if theos and not os.path.isdir(os.path.join(theos, 'sdks/iPhoneOS16.5.sdk')):
+          if os.environ.get('THEOS') and not os.path.isdir(os.path.join(os.environ['THEOS'], 'sdks/iPhoneOS16.5.sdk')):
               text = text.replace('16.5', 'latest')
           text = re.sub(r'-Werror(?:=\S+)?', '', text)
           if 'GO_EASY_ON_ME' not in text:
               text += '\nGO_EASY_ON_ME = 1\n'
           open(mk, 'w', encoding='utf-8').write(text)
 
-          # Принудительно меняем тип возврата в заголовках
+          # 2. Исправление заголовков
           for p in glob.glob('src/**/*.h', recursive=True):
               t = open(p, 'r', encoding='utf-8', errors='ignore').read()
-              t2 = re.sub(
-                  r'const\s+Il2CppAssembly\s*\*\s*(domain_get_assemblies)',
-                  r'const Il2CppAssembly** \1',
-                  t
-              )
-              if t2 != t:
-                  print(f'Patched header: {p}')
+              if 'domain_get_assemblies' in t:
+                  print(f'FOUND IN HEADER: {p}')
+                  # Заменяем всю строку с объявлением функции на правильную
+                  t2 = re.sub(
+                      r'^[^\n]*\bdomain_get_assemblies\s*\([^\n]*$',
+                      'const Il2CppAssembly** domain_get_assemblies(const Il2CppDomain* domain, size_t* size);',
+                      t,
+                      flags=re.M
+                  )
                   open(p, 'w', encoding='utf-8').write(t2)
+                  print('  -> Header patched')
 
-          # И в .mm файле
+          # 3. Исправление .mm файлов
           for p in glob.glob('src/**/*.mm', recursive=True):
               t = open(p, 'r', encoding='utf-8', errors='ignore').read()
               t2 = re.sub(
@@ -65,8 +66,8 @@ jobs:
                   t
               )
               if t2 != t:
-                  print(f'Patched source: {p}')
                   open(p, 'w', encoding='utf-8').write(t2)
+                  print(f'PATCHED MM: {p}')
 
           print('All patches applied')
           PY
