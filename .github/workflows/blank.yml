@@ -34,27 +34,38 @@ jobs:
           PROJ_DIR=$(dirname "$MAKEFILE")
           echo "Build dir: $PROJ_DIR"
 
-          # 1. Подмена SDK, если 16.5 не найден
+          # 1. Подмена SDK, если 16.5 нет
           if [ ! -d "$THEOS/sdks/iPhoneOS16.5.sdk" ]; then
             echo "iPhoneOS16.5.sdk not found, switching to latest"
             sed -i '' 's/16\.5/latest/g' "$MAKEFILE"
           fi
 
-          # 2. Отключаем -Werror, чтобы не падать на предупреждениях
+          # 2. Отключаем -Werror
           sed -i '' 's/-Werror=[^ ]*//g' "$MAKEFILE"
           sed -i '' 's/-Werror//g' "$MAKEFILE"
           echo "GO_EASY_ON_ME = 1" >> "$MAKEFILE"
 
-          # 3. Исправляем несовпадение типов в il2cpp_api.mm
-          IL2CPP_FILE=$(find src -name "il2cpp_api.mm" | head -n 1)
-          if [ -n "$IL2CPP_FILE" ]; then
-            echo "Patching $IL2CPP_FILE"
-            # Заменяем объявление переменной на auto
-            sed -i '' 's/const Il2CppAssembly\*\* asms =/auto asms =/g' "$IL2CPP_FILE"
-            # На всякий случай, если строка с &count написана иначе
-            sed -i '' 's/const Il2CppAssembly\*\* asms = domain_get_assemblies/auto asms = domain_get_assemblies/g' "$IL2CPP_FILE"
+          # 3. Исправляем заголовочный файл il2cpp_api.h
+          H_FILE=$(find src -name "il2cpp_api.h" | head -n 1)
+          if [ -n "$H_FILE" ]; then
+            echo "Patching header: $H_FILE"
+
+            # Меняем тип возврата функции на правильный (указатель на указатель)
+            sed -i '' 's/const Il2CppAssembly\* domain_get_assemblies/const Il2CppAssembly** domain_get_assemblies/g' "$H_FILE"
+
+            # Добавляем полное определение структуры Il2CppAssembly,
+            # если его ещё нет (вместо forward declaration)
+            if ! grep -q "struct Il2CppAssembly {" "$H_FILE"; then
+              sed -i '' 's/struct Il2CppAssembly;/struct Il2CppAssembly { Il2CppImage* image; };/g' "$H_FILE"
+            fi
           else
-            echo "il2cpp_api.mm not found, skipping patch"
+            echo "il2cpp_api.h not found, skipping header patch"
+          fi
+
+          # 4. В .mm файле возвращаем явный тип (хотя auto тоже сработает)
+          MM_FILE=$(find src -name "il2cpp_api.mm" | head -n 1)
+          if [ -n "$MM_FILE" ]; then
+            sed -i '' 's/auto asms = domain_get_assemblies/const Il2CppAssembly** asms = domain_get_assemblies/g' "$MM_FILE"
           fi
 
           make -C "$PROJ_DIR" clean || true
