@@ -26,53 +26,44 @@ jobs:
           mkdir -p src out
           unzip -o SRESP_esp_source.zip -d src
 
-          MAKEFILE=$(find src -name "Makefile" | head -n 1)
-          if [ -z "$MAKEFILE" ]; then
-            echo "ERROR: Makefile not found"
-            exit 1
-          fi
-          PROJ_DIR=$(dirname "$MAKEFILE")
-          echo "Build dir: $PROJ_DIR"
+          python3 - <<'PY'
+          import os, re, glob
 
-          # 1. Подмена SDK, если 16.5 нет
-          if [ ! -d "$THEOS/sdks/iPhoneOS16.5.sdk" ]; then
-            echo "iPhoneOS16.5.sdk not found, switching to latest"
-            sed -i '' 's/16\.5/latest/g' "$MAKEFILE"
-          fi
+          makefiles = glob.glob('src/**/Makefile', recursive=True)
+          if not makefiles:
+              raise SystemExit('ERROR: Makefile not found')
+          mk = makefiles[0]
+          print('Build dir:', os.path.dirname(mk))
 
-          # 2. Отключаем -Werror
-          sed -i '' 's/-Werror=[^ ]*//g' "$MAKEFILE"
-          sed -i '' 's/-Werror//g' "$MAKEFILE"
-          echo "GO_EASY_ON_ME = 1" >> "$MAKEFILE"
+          text = open(mk, 'r', encoding='utf-8', errors='ignore').read()
+          theos = os.environ.get('THEOS', '')
+          if theos and not os.path.isdir(os.path.join(theos, 'sdks/iPhoneOS16.5.sdk')):
+              text = text.replace('16.5', 'latest')
+          text = re.sub(r'-Werror(?:=\S+)?', '', text)
+          if 'GO_EASY_ON_ME' not in text:
+              text += '\nGO_EASY_ON_ME = 1\n'
+          open(mk, 'w', encoding='utf-8').write(text)
 
-          # 3. Исправляем заголовочный файл il2cpp_api.h
-          H_FILE=$(find src -name "il2cpp_api.h" | head -n 1)
-          if [ -n "$H_FILE" ]; then
-            echo "Patching header: $H_FILE"
+          for p in glob.glob('src/**/il2cpp_api.h', recursive=True):
+              t = open(p, 'r', encoding='utf-8', errors='ignore').read()
+              t = re.sub(r'const\s+Il2CppAssembly\s*\*\s*domain_get_assemblies',
+                         'const Il2CppAssembly** domain_get_assemblies', t)
+              open(p, 'w', encoding='utf-8').write(t)
 
-            # Меняем тип возврата функции на правильный (указатель на указатель)
-            sed -i '' 's/const Il2CppAssembly\* domain_get_assemblies/const Il2CppAssembly** domain_get_assemblies/g' "$H_FILE"
+          for p in glob.glob('src/**/il2cpp_api.mm', recursive=True):
+              t = open(p, 'r', encoding='utf-8', errors='ignore').read()
+              t = re.sub(r'(?:auto|const\s+Il2CppAssembly\s*\*\*?)\s+asms\s*=\s*domain_get_assemblies',
+                         'const Il2CppAssembly** asms = domain_get_assemblies', t)
+              open(p, 'w', encoding='utf-8').write(t)
 
-            # Добавляем полное определение структуры Il2CppAssembly,
-            # если его ещё нет (вместо forward declaration)
-            if ! grep -q "struct Il2CppAssembly {" "$H_FILE"; then
-              sed -i '' 's/struct Il2CppAssembly;/struct Il2CppAssembly { Il2CppImage* image; };/g' "$H_FILE"
-            fi
-          else
-            echo "il2cpp_api.h not found, skipping header patch"
-          fi
+          print('Patches applied')
+          PY
 
-          # 4. В .mm файле возвращаем явный тип (хотя auto тоже сработает)
-          MM_FILE=$(find src -name "il2cpp_api.mm" | head -n 1)
-          if [ -n "$MM_FILE" ]; then
-            sed -i '' 's/auto asms = domain_get_assemblies/const Il2CppAssembly** asms = domain_get_assemblies/g' "$MM_FILE"
-          fi
-
+          PROJ_DIR=$(dirname "$(find src -name Makefile | head -n 1)")
           make -C "$PROJ_DIR" clean || true
           make -C "$PROJ_DIR" GO_EASY_ON_ME=1
 
           find src -name "*.dylib" -exec cp {} out/ \;
-          echo "=== RESULT ==="
           ls -la out
 
       - uses: actions/upload-artifact@v4
