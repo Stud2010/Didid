@@ -11,28 +11,42 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Theos
-        uses: Randomblock1/theos-action@v1
-        with:
-          theos-dir: 'theos'
-
-      - name: Install iOS 16.5 SDK
+      - name: Install Theos
         run: |
-          mkdir -p $THEOS/sdks
-          curl -L https://github.com/theos/sdks/releases/latest/download/iPhoneOS16.5.sdk.tar.xz -o /tmp/iPhoneOS16.5.sdk.tar.xz
-          tar -xf /tmp/iPhoneOS16.5.sdk.tar.xz -C $THEOS/sdks
-          ls -la $THEOS/sdks
+          export THEOS=$HOME/theos
+          git clone --recursive https://github.com/theos/theos.git $THEOS
+          echo "THEOS=$THEOS" >> $GITHUB_ENV
+          echo "$THEOS/bin" >> $GITHUB_PATH
+
+      - name: Install ldid
+        run: brew install ldid || true
 
       - name: Unzip and Build
         run: |
           mkdir -p src out
           unzip -o SRESP_esp_source.zip -d src
+          echo "=== FILES ==="
+          find src -maxdepth 3
           MAKEFILE=$(find src -name "Makefile" | head -n 1)
           if [ -z "$MAKEFILE" ]; then
             echo "ERROR: Makefile not found"
             exit 1
           fi
           PROJ_DIR=$(dirname "$MAKEFILE")
+          echo "Build dir: $PROJ_DIR"
+
+          # Распаковываем SDK, если они лежат архивами .tar.xz
+          for f in "$THEOS"/sdks/*.tar.xz; do
+            [ -e "$f" ] && tar -xf "$f" -C "$THEOS/sdks"
+          done
+          ls -la "$THEOS/sdks"
+
+          # Если SDK 16.5 нет — заменяем в Makefile на latest
+          if [ ! -d "$THEOS/sdks/iPhoneOS16.5.sdk" ]; then
+            echo "iPhoneOS16.5.sdk не найден, переключаем Makefile на latest"
+            sed -i '' 's/16\.5/latest/g' "$MAKEFILE"
+          fi
+
           make -C "$PROJ_DIR" clean || true
           make -C "$PROJ_DIR"
           find src -name "*.dylib" -exec cp {} out/ \;
