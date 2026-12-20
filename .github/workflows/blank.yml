@@ -34,16 +34,28 @@ jobs:
           PROJ_DIR=$(dirname "$MAKEFILE")
           echo "Build dir: $PROJ_DIR"
 
-          # Если SDK 16.5 нет — заменяем на latest
+          # 1. Подмена SDK, если 16.5 не найден
           if [ ! -d "$THEOS/sdks/iPhoneOS16.5.sdk" ]; then
             echo "iPhoneOS16.5.sdk not found, switching to latest"
             sed -i '' 's/16\.5/latest/g' "$MAKEFILE"
           fi
 
-          # Убираем -Werror, чтобы неиспользуемые функции не ломали сборку
+          # 2. Отключаем -Werror, чтобы не падать на предупреждениях
           sed -i '' 's/-Werror=[^ ]*//g' "$MAKEFILE"
           sed -i '' 's/-Werror//g' "$MAKEFILE"
           echo "GO_EASY_ON_ME = 1" >> "$MAKEFILE"
+
+          # 3. Исправляем несовпадение типов в il2cpp_api.mm
+          IL2CPP_FILE=$(find src -name "il2cpp_api.mm" | head -n 1)
+          if [ -n "$IL2CPP_FILE" ]; then
+            echo "Patching $IL2CPP_FILE"
+            # Заменяем объявление переменной на auto
+            sed -i '' 's/const Il2CppAssembly\*\* asms =/auto asms =/g' "$IL2CPP_FILE"
+            # На всякий случай, если строка с &count написана иначе
+            sed -i '' 's/const Il2CppAssembly\*\* asms = domain_get_assemblies/auto asms = domain_get_assemblies/g' "$IL2CPP_FILE"
+          else
+            echo "il2cpp_api.mm not found, skipping patch"
+          fi
 
           make -C "$PROJ_DIR" clean || true
           make -C "$PROJ_DIR" GO_EASY_ON_ME=1
